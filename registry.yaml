@@ -34,6 +34,40 @@ models:
       hotword_score: 5.0
       hotword_score_param: hotword_weight
 
+  - name: gipformer-68m
+    config:
+      adapter: sherpa-offline
+      dtype: fp32
+      provider: cuda
+      note: "g-group-ai-lab/gipformer-68M-rnnt, offline zipformer transducer (68M), fp32 ONNX."
+      encoder: models/gipformer-68m/encoder.onnx
+      decoder: models/gipformer-68m/decoder.onnx
+      joiner: models/gipformer-68m/joiner.onnx
+      tokens: models/gipformer-68m/tokens.txt
+      decoding_method: modified_beam_search   # required for hotwords (see zipformer-30m)
+      max_active_paths: 8
+      hotword_enabled: true
+      hotword_case: upper             # BPE vocabulary is uppercase
+      hotword_score: 1.5
+      hotword_score_param: hotwords_score
+
+  - name: gipformer1.5-68m
+    config:
+      adapter: sherpa-offline
+      dtype: fp32
+      provider: cuda
+      note: "g-group-ai-lab/gipformer1.5-68M-rnnt, offline zipformer transducer (68M), fp32 ONNX."
+      encoder: models/gipformer1.5-68m/encoder.onnx
+      decoder: models/gipformer1.5-68m/decoder.onnx
+      joiner: models/gipformer1.5-68m/joiner.onnx
+      tokens: models/gipformer1.5-68m/tokens.txt
+      decoding_method: modified_beam_search   # required for hotwords (see zipformer-30m)
+      max_active_paths: 8
+      hotword_enabled: true
+      hotword_case: upper             # BPE vocabulary is uppercase
+      hotword_score: 1.5
+      hotword_score_param: hotwords_score
+
   - name: parakeet-ctc-0.6b-vi
     config:
       adapter: parakeet-ctc

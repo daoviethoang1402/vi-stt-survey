@@ -52,6 +52,20 @@ MODELS: dict[str, dict] = {
             "bpe.model": "bpe.model",
         },
     },
+    # Both gipformer versions share one layout and the same 2000-token uppercase BPE table.
+    # Only the fp32 ONNX files are fetched (the repos also ship int8 ONNX and icefall .pt).
+    "gipformer-68m": {
+        "repo": "g-group-ai-lab/gipformer-68M-rnnt",
+        "revision": "318322b009200f8e77a3751fa64638e5cc85a7dc",
+        "dir": "gipformer-68m",
+        "files": {name: name for name in ("encoder.onnx", "decoder.onnx", "joiner.onnx", "tokens.txt", "bpe.model")},
+    },
+    "gipformer1.5-68m": {
+        "repo": "g-group-ai-lab/gipformer1.5-68M-rnnt",
+        "revision": "dd9227dcd8705c13f33bdbe59728d546ab94480f",
+        "dir": "gipformer1.5-68m",
+        "files": {name: name for name in ("encoder.onnx", "decoder.onnx", "joiner.onnx", "tokens.txt", "bpe.model")},
+    },
     "chunkformer-ctc-large-vie": {
         "repo": "khanhld/chunkformer-ctc-large-vie",
         "revision": "311fc03558a895dc2b32957f2fb4236c7fb1455b",

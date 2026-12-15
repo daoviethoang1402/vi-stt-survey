@@ -45,6 +45,8 @@ class ValidationTest(unittest.TestCase):
             registry.names,
             [
                 "chunkformer-ctc-large-vie",
+                "gipformer-68m",
+                "gipformer1.5-68m",
                 "parakeet-ctc-0.6b-vi",
                 "phowhisper-medium-int8f16",
                 "phowhisper-large-int8f16",

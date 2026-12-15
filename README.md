@@ -20,6 +20,8 @@ Mỗi model chỉ là một mục trong `registry.yaml`, nên đánh giá model 
 | Tên mô hình (trong registry) | Repo nguồn | Runtime | Precision |
 |---|---|---|---|
 | `chunkformer-ctc-large-vie` | [khanhld/chunkformer-ctc-large-vie](https://huggingface.co/khanhld/chunkformer-ctc-large-vie) | pytorch | fp32 |
+| `gipformer-68m` | [g-group-ai-lab/gipformer-68M-rnnt](https://huggingface.co/g-group-ai-lab/gipformer-68M-rnnt) | onnx | fp32 |
+| `gipformer1.5-68m` | [g-group-ai-lab/gipformer1.5-68M-rnnt](https://huggingface.co/g-group-ai-lab/gipformer1.5-68M-rnnt) | onnx | fp32 |
 | `parakeet-ctc-0.6b-vi` | [nvidia/parakeet-ctc-0.6b-Vietnamese](https://huggingface.co/nvidia/parakeet-ctc-0.6b-Vietnamese) | nemo | fp32 |
 | `phowhisper-medium-int8f16` | [vinai/PhoWhisper-medium](https://huggingface.co/vinai/PhoWhisper-medium) | ctranslate2 | int8_float16 |
 | `phowhisper-large-int8f16` | [vinai/PhoWhisper-large](https://huggingface.co/vinai/PhoWhisper-large) (gated) | ctranslate2 | int8_float16 |
@@ -83,7 +85,7 @@ Chi tiết từng pin nằm trong phần chú thích đầu [requirements.txt](r
 ## Tải model
 
 Cần môi trường đầy đủ. Model được tải từ Hugging Face, pin commit, vào `models/`. Chạy lại thì file
-đã tải đủ được bỏ qua, nên bị ngắt giữa chừng chỉ cần chạy lại lệnh. Cả bộ khoảng 17 GB.
+đã tải đủ được bỏ qua, nên bị ngắt giữa chừng chỉ cần chạy lại lệnh. Cả bộ khoảng 17,5 GB.
 
 **1. (Chỉ khi tải `phowhisper-large-int8f16`) Đặt token Hugging Face.** Repo là gated: chấp nhận điều khoản
 trên trang model trước, rồi dùng một token loại *Read* (trên Kaggle: lưu ở Secrets, đừng ghi vào

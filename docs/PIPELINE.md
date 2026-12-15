@@ -77,6 +77,8 @@ tiếp model sau và ghi lý do vào bảng *Models not measured / failed* của
 | `name` trong registry | Repo nguồn | Adapter | Precision | Hotword đi vào model qua | `hotword_case` |
 |---|---|---|---|---|---|
 | `chunkformer-ctc-large-vie` | [khanhld/chunkformer-ctc-large-vie](https://huggingface.co/khanhld/chunkformer-ctc-large-vie) | `chunkformer` | fp32 | `hotwords=` của pyctcdecode | `lower` |
+| `gipformer-68m` | [g-group-ai-lab/gipformer-68M-rnnt](https://huggingface.co/g-group-ai-lab/gipformer-68M-rnnt) | `sherpa-offline` | fp32 | `hotwords_file` của sherpa-onnx | `upper` |
+| `gipformer1.5-68m` | [g-group-ai-lab/gipformer1.5-68M-rnnt](https://huggingface.co/g-group-ai-lab/gipformer1.5-68M-rnnt) | `sherpa-offline` | fp32 | `hotwords_file` của sherpa-onnx | `upper` |
 | `parakeet-ctc-0.6b-vi` | [nvidia/parakeet-ctc-0.6b-Vietnamese](https://huggingface.co/nvidia/parakeet-ctc-0.6b-Vietnamese) | `parakeet-ctc` | fp32 | NeMo, chiến lược `pyctcdecode` | `upper` |
 | `phowhisper-medium-int8f16` | [vinai/PhoWhisper-medium](https://huggingface.co/vinai/PhoWhisper-medium) → CTranslate2 int8_float16 | `faster-whisper` | int8 (trọng số) + fp16 (phép tính) | tham số `hotwords` (prompt của decoder) | `as_is` |
 | `phowhisper-large-int8f16` | [vinai/PhoWhisper-large](https://huggingface.co/vinai/PhoWhisper-large) (gated) → CTranslate2 int8_float16 | `faster-whisper` | int8 (trọng số) + fp16 (phép tính) | tham số `hotwords` (prompt của decoder) | `as_is` |
@@ -85,7 +87,7 @@ tiếp model sau và ghi lý do vào bảng *Models not measured / failed* của
 | `zipformer-30m` | [hynt/Zipformer-30M-RNNT-6000h](https://huggingface.co/hynt/Zipformer-30M-RNNT-6000h) | `sherpa-offline` | fp32 | `hotwords_file` của sherpa-onnx | `upper` |
 | `zipformer-291m` | [stdo/PengChengStarling](https://huggingface.co/stdo/PengChengStarling) (streaming, 8 ngôn ngữ) | `sherpa-online` | fp32 | `hotwords_file` của sherpa-onnx | `upper` |
 
-Commit đã pin nằm trong `scripts/download_models.py`. Cả bộ khoảng 17 GB. PhoWhisper chiếm nhiều
+Commit đã pin nằm trong `scripts/download_models.py`. Cả bộ khoảng 17,5 GB. PhoWhisper chiếm nhiều
 nhất vì giữ cả checkpoint gốc fp32 (medium 3 GB, large 6,2 GB) lẫn bản CTranslate2 int8 do script tự
 convert một lần (0,7 GB, 1,5 GB). PhoWhisper chỉ chạy bản int8: trọng số lưu int8, phép tính fp16.
 `vinai/PhoWhisper-large` là repo gated: phải chấp nhận điều khoản trên trang model rồi đặt `HF_TOKEN`
