@@ -7,7 +7,7 @@ thành một điểm: một model tốt ở metric này, tệ ở metric kia là
 | Nhóm | Metric | Đo ở lượt |
 |---|---|---|
 | Độ chính xác | WER · Recall · Precision · FA/1k (kèm số đếm TP, FA) | `off` **và** `on`, cùng công thức |
-| Tài nguyên | precision · latency p50/p95 · throughput · `peak_rss` · `peak_vram` · `model_size` | `on` (`off` nếu model không chạy `on`) |
+| Tài nguyên | runtime · precision · `model_size` · RAM/VRAM @peaksum · RAM/VRAM @peakself · latency p50/p95 · throughput | `on` (`off` nếu model không chạy `on`) |
 
 - **Lượt `off`**: model chạy **không** có hotword. Đo khả năng tự thân. Đây là bảng so công bằng duy
   nhất cho model không nhận hotword (vd. `qwen3-asr-1.7b` qua API).
@@ -115,20 +115,35 @@ Mỗi model chạy trong một process riêng, nên các số dưới đây là 
 
 | Cột | Cách đo |
 |---|---|
-| `precision` | kiểu số của trọng số lúc chạy (`fp32`, `bf16`), khai ở `config.dtype` trong `registry.yaml` |
-| `model_size` | dung lượng trọng số: file trên đĩa (ONNX, CTranslate2) hoặc tổng tham số trong bộ nhớ (PyTorch) |
+| Runtime | thư viện chạy model: `onnx` (sherpa-onnx), `ctranslate2` (faster-whisper), `nemo`, `pytorch`, `api` (model chạy trên server) |
+| Precision | kiểu số lúc chạy (`fp32`, `bf16`, `int8_float16` = trọng số int8, phép tính fp16), khai ở `config.dtype` trong `registry.yaml` |
+| Model size | dung lượng trọng số: file trên đĩa (ONNX, CTranslate2) hoặc tổng tham số trong bộ nhớ (PyTorch) |
+| **RAM + VRAM @peaksum** | bộ nhớ model giữ **cùng một lúc** khi đang nhận dạng (xem dưới) |
+| RAM @peaksum · VRAM @peaksum | hai phần của tổng trên, đọc ở chính lần đo đó, nên cộng lại đúng bằng tổng |
+| RAM @peakself · VRAM @peakself | đỉnh riêng của từng giá trị trong cả process, **kể cả lúc nạp model**. RAM = `VmHWM` (đỉnh RAM do Linux ghi). Hai đỉnh ở hai thời điểm khác nhau, **không cộng lại** |
 | p50 / p95 latency | thời gian của **một** lần `transcribe()`: 50 % / 95 % số câu xong trong khoảng thời gian này |
-| throughput | Σ độ dài audio / Σ thời gian xử lý. Bằng 10 nghĩa là xử lý nhanh gấp 10 lần thời gian thực. `resource.csv` có thêm `rtf` = nghịch đảo |
-| `peak_rss` | RAM cao nhất của process (`VmHWM` do Linux ghi), gồm cả Python, thư viện, thư viện CUDA |
-| `peak_vram` | VRAM (bộ nhớ GPU) cao nhất của process: đọc `nvidia-smi` mỗi 0,1 s, từ trước khi nạp model đến hết lượt cuối |
+| Throughput | Σ độ dài audio / Σ thời gian xử lý. Bằng 10 nghĩa là xử lý nhanh gấp 10 lần thời gian thực. `resource.csv` có thêm `rtf` = nghịch đảo |
 
-- `peak_vram` có hai cách đo, ghi ở cột `vram_method` của `resource.csv`:
+**Cách đo @peaksum.** Cứ 0,1 s, một luồng chạy nền đọc RAM hiện tại của process (`VmRSS`) và VRAM của
+process (`nvidia-smi`) trong **cùng một lần đo**, rồi cộng lại. Lần đo có tổng lớn nhất được giữ. Chỉ
+tính lúc model đang nhận dạng (warm-up và mọi lượt), không tính lúc nạp. Lý do: Jetson chỉ có một vùng
+nhớ dùng chung cho CPU và GPU, nên điều cần biết là tổng dùng cùng lúc, không phải tổng của hai đỉnh
+xảy ra ở hai thời điểm khác nhau.
+
+RAM @peakself thường là lúc nạp model: trọng số nằm ở cả RAM lẫn VRAM trước khi bản trên RAM được giải
+phóng. Chênh lệch lớn so với RAM @peaksum nghĩa là bản trên RAM đã được giải phóng; chênh ít nghĩa là nó
+vẫn nằm đó.
+
+- VRAM có hai cách đo, ghi ở cột `vram_method` của `resource.csv`:
   - `per_process`: driver thấy process, đọc đúng phần của nó;
   - `device_delta`: trong container (vd. Kaggle) driver thường không thấy process. Khi đó lấy VRAM
-    cao nhất của cả card trừ mức trước khi nạp model. Đúng vì lúc đó không có gì khác chạy trên GPU.
-- `peak_rss` và `peak_vram` là hai vùng nhớ khác nhau trên T4, **không cộng lại**.
-- Model qua API (`provider: remote`) không có `model_size`, `peak_rss`, `peak_vram`; latency của nó gồm
-  cả thời gian truyền mạng.
+    của cả card trừ mức trước khi nạp model. Đúng vì lúc đó không có gì khác chạy trên GPU.
+- Model chạy CPU có VRAM = 0, nên RAM + VRAM @peaksum = RAM.
+- Model qua API (`provider: remote`) không có số bộ nhớ và model size; latency của nó gồm cả thời gian
+  truyền mạng.
+- `resource.csv` có thêm xung nhịp và nhiệt độ GPU ở cuối lượt đo (`gpu_sm_clock_mhz`,
+  `gpu_sm_clock_max_mhz`, `gpu_temp_c`). Xung nhịp thấp hơn nhiều so với mức tối đa nghĩa là GPU đang
+  tự hạ xung vì nóng (throttling), làm latency tệ hơn thật.
 - Mọi model, kể cả model streaming, nhận **cả câu** một lần. Latency là chi phí xử lý một câu, không phải
   độ trễ khi nói tới đâu chữ hiện tới đó.
 

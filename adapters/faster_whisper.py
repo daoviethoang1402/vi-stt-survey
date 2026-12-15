@@ -1,10 +1,12 @@
-"""PhoWhisper adapter via CTranslate2 (faster-whisper), fp32.
+"""PhoWhisper adapter via CTranslate2 (faster-whisper).
 
 Backend specifics kept here:
 
 1. faster-whisper does not read Hugging Face checkpoints: the checkpoint is converted
-   once with `quantization=float32` (`scripts/download_models.py`) and run with
-   `compute_type: float32`.
+   once by `scripts/download_models.py`, with the quantization the run uses (now
+   `int8_float16`), and run with the matching `compute_type` (checked against `dtype`
+   by the registry). Converting at the run's precision keeps `model_size` and host RAM
+   honest: CTranslate2 loads the whole file before converting it in memory.
 2. Whisper only has a prompt mechanism: hotwords go to faster-whisper's `hotwords`
    argument, or, when `hotword_prompt` is set, the formatted template goes to
    `initial_prompt`. There is no boost weight.

@@ -15,6 +15,27 @@ Mỗi model chỉ là một mục trong `registry.yaml`, nên đánh giá model 
 | [datasets/data/README.md](datasets/data/README.md) | bộ 90 mẫu (FLEURS + ViMedCSS): nguồn, trạng thái kiểm định, cách tạo lại |
 | [datasets/datatest/README.md](datasets/datatest/README.md) | bộ ghi âm mic do công ty cấp riêng, chỉ đo WER |
 
+## Các mô hình được khảo sát
+
+| Tên mô hình (trong registry) | Repo nguồn | Runtime | Precision |
+|---|---|---|---|
+| `chunkformer-ctc-large-vie` | [khanhld/chunkformer-ctc-large-vie](https://huggingface.co/khanhld/chunkformer-ctc-large-vie) | pytorch | fp32 |
+| `parakeet-ctc-0.6b-vi` | [nvidia/parakeet-ctc-0.6b-Vietnamese](https://huggingface.co/nvidia/parakeet-ctc-0.6b-Vietnamese) | nemo | fp32 |
+| `phowhisper-medium-int8f16` | [vinai/PhoWhisper-medium](https://huggingface.co/vinai/PhoWhisper-medium) | ctranslate2 | int8_float16 |
+| `phowhisper-large-int8f16` | [vinai/PhoWhisper-large](https://huggingface.co/vinai/PhoWhisper-large) (gated) | ctranslate2 | int8_float16 |
+| `qwen3-asr-0.6b` | [Qwen/Qwen3-ASR-0.6B-hf](https://huggingface.co/Qwen/Qwen3-ASR-0.6B-hf) | pytorch | fp32 |
+| `qwen3-asr-1.7b` | [Qwen/Qwen3-ASR-1.7B](https://huggingface.co/Qwen/Qwen3-ASR-1.7B) | API công ty | bf16 (server) |
+| `zipformer-30m` | [hynt/Zipformer-30M-RNNT-6000h](https://huggingface.co/hynt/Zipformer-30M-RNNT-6000h) | onnx | fp32 |
+| `zipformer-291m` | [stdo/PengChengStarling](https://huggingface.co/stdo/PengChengStarling) | onnx | fp32 |
+
+- **Runtime:** thư viện chạy model. `onnx` = sherpa-onnx (ONNX Runtime), `ctranslate2` = faster-whisper,
+  `nemo` = NVIDIA NeMo, `pytorch` = PyTorch / Transformers, `api` = model chạy trên server công ty.
+- **`int8_float16`:** trọng số lưu dạng int8, phép tính chạy fp16.
+
+Bảng này khớp với `registry.yaml`, nơi duy nhất khai báo model (`python run.py --list` in ra cùng thông
+tin). Chi tiết từng model (cách nạp hotword, commit đã pin, điểm riêng):
+[docs/PIPELINE.md](docs/PIPELINE.md#các-mô-hình).
+
 ## Cài đặt
 
 ### Môi trường nhỏ: kiểm dataset và chạy test
@@ -61,8 +82,18 @@ Chi tiết từng pin nằm trong phần chú thích đầu [requirements.txt](r
 
 ## Tải model
 
-Cần môi trường đầy đủ. Model được tải từ Hugging Face, pin commit, vào `models/` (cả bộ ~11,5 GB). Chạy
-lại thì file đã tải đủ được bỏ qua, nên bị ngắt giữa chừng chỉ cần chạy lại lệnh.
+Cần môi trường đầy đủ. Model được tải từ Hugging Face, pin commit, vào `models/`. Chạy lại thì file
+đã tải đủ được bỏ qua, nên bị ngắt giữa chừng chỉ cần chạy lại lệnh. Cả bộ khoảng 17 GB.
+
+**1. (Chỉ khi tải `phowhisper-large-int8f16`) Đặt token Hugging Face.** Repo là gated: chấp nhận điều khoản
+trên trang model trước, rồi dùng một token loại *Read* (trên Kaggle: lưu ở Secrets, đừng ghi vào
+notebook):
+
+```bash
+export HF_TOKEN=...
+```
+
+**2. Tải.**
 
 Liệt kê các model và commit đã pin:
 ```bash

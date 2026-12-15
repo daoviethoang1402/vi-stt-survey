@@ -46,7 +46,8 @@ class ValidationTest(unittest.TestCase):
             [
                 "chunkformer-ctc-large-vie",
                 "parakeet-ctc-0.6b-vi",
-                "phowhisper-medium",
+                "phowhisper-medium-int8f16",
+                "phowhisper-large-int8f16",
                 "qwen3-asr-0.6b",
                 "qwen3-asr-1.7b",
                 "zipformer-30m",
@@ -125,6 +126,18 @@ class ValidationTest(unittest.TestCase):
                 else:
                     self.assertIn("convert_to_fp32" if flag is None else "dtype", self.load_error(models))
 
+    def test_dtype_must_match_compute_type(self) -> None:
+        base = {"adapter": "faster-whisper", "hotword_enabled": False, "path": "models/x"}
+        for compute, dtype, ok in (("float32", "fp32", True), ("int8_float16", "int8_float16", True),
+                                   ("int8_float16", "fp32", False), ("bfloat16", "bf16", False)):
+            with self.subTest(compute=compute, dtype=dtype):
+                models = [{"name": "m", "config": {**base, "dtype": dtype, "compute_type": compute}}]
+                if ok:
+                    with tempfile.TemporaryDirectory() as tmp:
+                        self.assertEqual(load(write(Path(tmp), models)).names, ["m"])
+                else:
+                    self.assertIn("compute_type" if compute == "bfloat16" else "dtype", self.load_error(models))
+
     def test_unknown_hotword_case_is_rejected(self) -> None:
         message = self.load_error(
             [{"name": "m", "config": {**BASE_MODEL, "hotword_enabled": True,
@@ -182,3 +195,13 @@ class ContractTest(unittest.TestCase):
         import adapters
 
         self.assertEqual(set(adapters.CONTRACTS), set(adapters.FACTORIES))
+
+    def test_every_real_adapter_declares_a_known_runtime(self) -> None:
+        import adapters
+
+        runtimes = {"onnx", "ctranslate2", "nemo", "pytorch", "api"}
+        for name, contract in adapters.CONTRACTS.items():
+            if name in ("oracle", "dummy", "boostable"):  # test controls, registered by tests only
+                continue
+            with self.subTest(adapter=name):
+                self.assertIn(contract.get("runtime"), runtimes)

@@ -1,7 +1,7 @@
 """Download every local model into the paths `registry.yaml` expects.
 
     python scripts/download_models.py                  # all models
-    python scripts/download_models.py --model zipformer-30m phowhisper-medium
+    python scripts/download_models.py --model zipformer-30m phowhisper-medium-int8f16
     python scripts/download_models.py --list
     python scripts/download_models.py --output /kaggle/working/models
 
@@ -10,8 +10,9 @@ so that a rebuild fetches exactly the same weights. Existing files with the expe
 size are skipped, so the script can be re-run after an interruption.
 
 `qwen3-asr-1.7b` is served by the company API and has nothing to download.
-PhoWhisper is converted once to CTranslate2 float32 (faster-whisper cannot read the
-Hugging Face checkpoint directly).
+PhoWhisper is converted once to CTranslate2 with the quantization of its recipe (now
+int8_float16; faster-whisper cannot read the Hugging Face checkpoint directly). This is
+the only place in the repository that writes converted weights.
 """
 
 from __future__ import annotations
@@ -63,20 +64,35 @@ MODELS: dict[str, dict] = {
         "dir": "parakeet-ctc-0.6b-vi",
         "files": {"parakeet-ctc-0.6b-vi.nemo": "parakeet-ctc-0.6b-vi.nemo"},
     },
-    "phowhisper-medium": {
-        "repo": "vinai/PhoWhisper-medium",
-        "revision": "55a7e3eb6c906de891f8f06a107754427dd3be79",
-        "dir": "phowhisper-medium",
-        "files": {
-            name: name
-            for name in (
-                "added_tokens.json", "config.json", "generation_config.json", "merges.txt",
-                "normalizer.json", "preprocessor_config.json", "pytorch_model.bin",
-                "special_tokens_map.json", "tokenizer.json", "tokenizer_config.json", "vocab.json",
-            )
-        },
-        "ct2": {"dir": "phowhisper-medium-ct2-fp32", "quantization": "float32"},
-    },
+}
+
+#: Hugging Face files of a PhoWhisper checkpoint (converted to CTranslate2 after download).
+_WHISPER_FILES = {
+    name: name
+    for name in (
+        "added_tokens.json", "config.json", "generation_config.json", "merges.txt",
+        "normalizer.json", "preprocessor_config.json", "pytorch_model.bin",
+        "special_tokens_map.json", "tokenizer.json", "tokenizer_config.json", "vocab.json",
+    )
+}
+
+# PhoWhisper runs only as int8 weights + fp16 activations. The checkpoint is quantized at
+# conversion time, so the CTranslate2 file itself holds int8 weights: `model_size` and host
+# RAM are the int8 ones (CTranslate2 loads the whole file before converting).
+MODELS["phowhisper-medium-int8f16"] = {
+    "repo": "vinai/PhoWhisper-medium",
+    "revision": "55a7e3eb6c906de891f8f06a107754427dd3be79",
+    "dir": "phowhisper-medium",
+    "files": _WHISPER_FILES,
+    "ct2": {"dir": "phowhisper-medium-ct2-int8f16", "quantization": "int8_float16"},
+}
+MODELS["phowhisper-large-int8f16"] = {
+    # gated repo: accept the terms on its Hugging Face page, then export HF_TOKEN
+    "repo": "vinai/PhoWhisper-large",
+    "revision": "b9136a44b5f2ca664bd0b8f74baecf1715f6eeeb",
+    "dir": "phowhisper-large",
+    "files": _WHISPER_FILES,
+    "ct2": {"dir": "phowhisper-large-ct2-int8f16", "quantization": "int8_float16"},
 }
 
 MODELS["qwen3-asr-0.6b"] = {

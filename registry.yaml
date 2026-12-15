@@ -47,14 +47,28 @@ models:
       hotword_score: 5.0
       hotword_score_param: hotword_weight
 
-  - name: phowhisper-medium
+  - name: phowhisper-medium-int8f16
     config:
       adapter: faster-whisper
-      dtype: fp32
+      dtype: int8_float16
       provider: cuda
-      note: "PhoWhisper-medium converted to CTranslate2 float32. Hotwords via the decoder prompt."
-      path: models/phowhisper-medium-ct2-fp32
-      compute_type: float32
+      note: "PhoWhisper-medium, CTranslate2 int8 weights + fp16 activations (~0.8 GB)."
+      path: models/phowhisper-medium-ct2-int8f16
+      compute_type: int8_float16
+      beam_size: 5
+      language: vi
+      hotword_enabled: true
+      hotword_case: as_is
+      hotword_prompt: null            # null = space-joined words passed as `hotwords`
+
+  - name: phowhisper-large-int8f16
+    config:
+      adapter: faster-whisper
+      dtype: int8_float16
+      provider: cuda
+      note: "PhoWhisper-large, CTranslate2 int8 weights + fp16 activations (~1.6 GB)."
+      path: models/phowhisper-large-ct2-int8f16
+      compute_type: int8_float16
       beam_size: 5
       language: vi
       hotword_enabled: true

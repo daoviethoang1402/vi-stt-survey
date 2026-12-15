@@ -25,6 +25,7 @@ import sys
 import tempfile
 from pathlib import Path
 
+import adapters
 from cuda_env import ensure_process_env
 from harness import dataset, probe, report
 from harness.registry import ROOT, Registry, load
@@ -101,11 +102,12 @@ def build_context(reg: Registry, args) -> RunContext:
 
 
 def list_models(reg: Registry) -> None:
-    print(f"{'model':30}{'adapter':16}{'device':8}{'precision':11}hotwords")
+    print(f"{'model':30}{'runtime':13}{'precision':14}hotwords")
     for spec in reg.specs:
+        runtime = adapters.CONTRACTS[spec.adapter].get("runtime", "-")
         hot = (f"on · case={spec.hotword_case} · score={spec.config.get('hotword_score')}"
                if spec.hotword_enabled else "off")
-        print(f"{spec.name:30}{spec.adapter:16}{spec.device:8}{spec.dtype or '-':11}{hot}")
+        print(f"{spec.name:30}{runtime:13}{spec.dtype or '-':14}{hot}")
     print(f"\n{len(reg.specs)} model(s) in {reg.path.name}")
 
 

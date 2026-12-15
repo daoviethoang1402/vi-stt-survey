@@ -78,14 +78,18 @@ tiếp model sau và ghi lý do vào bảng *Models not measured / failed* của
 |---|---|---|---|---|---|
 | `chunkformer-ctc-large-vie` | [khanhld/chunkformer-ctc-large-vie](https://huggingface.co/khanhld/chunkformer-ctc-large-vie) | `chunkformer` | fp32 | `hotwords=` của pyctcdecode | `lower` |
 | `parakeet-ctc-0.6b-vi` | [nvidia/parakeet-ctc-0.6b-Vietnamese](https://huggingface.co/nvidia/parakeet-ctc-0.6b-Vietnamese) | `parakeet-ctc` | fp32 | NeMo, chiến lược `pyctcdecode` | `upper` |
-| `phowhisper-medium` | [vinai/PhoWhisper-medium](https://huggingface.co/vinai/PhoWhisper-medium) → CTranslate2 float32 | `faster-whisper` | fp32 | tham số `hotwords` (prompt của decoder) | `as_is` |
+| `phowhisper-medium-int8f16` | [vinai/PhoWhisper-medium](https://huggingface.co/vinai/PhoWhisper-medium) → CTranslate2 int8_float16 | `faster-whisper` | int8 (trọng số) + fp16 (phép tính) | tham số `hotwords` (prompt của decoder) | `as_is` |
+| `phowhisper-large-int8f16` | [vinai/PhoWhisper-large](https://huggingface.co/vinai/PhoWhisper-large) (gated) → CTranslate2 int8_float16 | `faster-whisper` | int8 (trọng số) + fp16 (phép tính) | tham số `hotwords` (prompt của decoder) | `as_is` |
 | `qwen3-asr-0.6b` | [Qwen/Qwen3-ASR-0.6B-hf](https://huggingface.co/Qwen/Qwen3-ASR-0.6B-hf) | `qwen3-asr` | fp32 hoặc bf16 | prompt của request | `as_is` |
 | `qwen3-asr-1.7b` | [Qwen/Qwen3-ASR-1.7B](https://huggingface.co/Qwen/Qwen3-ASR-1.7B), API công ty | `qwen3-asr-api` | bf16 (server) | — (API không nhận) | `as_is` |
 | `zipformer-30m` | [hynt/Zipformer-30M-RNNT-6000h](https://huggingface.co/hynt/Zipformer-30M-RNNT-6000h) | `sherpa-offline` | fp32 | `hotwords_file` của sherpa-onnx | `upper` |
 | `zipformer-291m` | [stdo/PengChengStarling](https://huggingface.co/stdo/PengChengStarling) (streaming, 8 ngôn ngữ) | `sherpa-online` | fp32 | `hotwords_file` của sherpa-onnx | `upper` |
 
-Commit đã pin nằm trong `scripts/download_models.py`. Cả bộ khoảng 11,5 GB, gồm 3 GB checkpoint
-PhoWhisper gốc và 3 GB bản CTranslate2 float32 (script tự convert một lần). Repo
+Commit đã pin nằm trong `scripts/download_models.py`. Cả bộ khoảng 17 GB. PhoWhisper chiếm nhiều
+nhất vì giữ cả checkpoint gốc fp32 (medium 3 GB, large 6,2 GB) lẫn bản CTranslate2 int8 do script tự
+convert một lần (0,7 GB, 1,5 GB). PhoWhisper chỉ chạy bản int8: trọng số lưu int8, phép tính fp16.
+`vinai/PhoWhisper-large` là repo gated: phải chấp nhận điều khoản trên trang model rồi đặt `HF_TOKEN`
+trước khi tải. Repo
 `hynt/Zipformer-30M-RNNT-6000h` để bảng token dưới tên `config.json`; script lưu lại thành `tokens.txt`.
 
 ### Precision của `qwen3-asr-0.6b`
@@ -152,7 +156,7 @@ trước khi nạp model nào:
 - key lạ hoặc thiếu key bắt buộc;
 - `provider` hoặc `hotword_case` lạ;
 - `hotword_score ≤ 0`; thiếu `hotword_prompt` ở model chỉ nhận prompt;
-- `dtype` không khớp `convert_to_fp32`;
+- `dtype` không khớp `convert_to_fp32` (Qwen) hoặc `compute_type` (faster-whisper);
 - `decoding_method` khác `modified_beam_search` khi bật hotword cho sherpa.
 
 | Key trong `config` | Ý nghĩa |
@@ -164,6 +168,7 @@ trước khi nạp model nào:
 | `hotword_score` · `hotword_score_param` | mức ưu tiên hotword, và tên thật của tham số đó trong runtime |
 | `hotword_prompt` | mẫu prompt có `{words}`, cho model nhận hotword qua prompt |
 | `convert_to_fp32` | riêng `qwen3-asr`: `true` = chạy fp32, `false` = giữ bf16 |
+| `compute_type` | riêng `faster-whisper`: `float32` · `float16` · `int8_float16` · `int8_float32`; `dtype` phải khớp (`fp32` · `fp16` · `int8_float16` · `int8_float32`) |
 | `path` · `encoder` · `beam_size` · … | tham số riêng của từng runtime |
 | `note` | chú thích cho người đọc |
 
@@ -176,7 +181,7 @@ trước khi nạp model nào:
 |---|---|
 | `summary.md` | 5 bảng: độ chính xác `off` toàn bộ · `off` theo nhóm · `on` toàn bộ · `on` theo nhóm · tài nguyên. Kèm bảng model không đo được, ghi chú và cách đọc. `--hotword_mode no` thì không có hai bảng `on` |
 | `accuracy.csv` | 1 dòng / *(model, lượt, nhóm)*: số thô `n e a l tp fa` và các tỉ lệ |
-| `resource.csv` | 1 dòng / model: trạng thái và mọi cột tài nguyên, kèm `vram_method` |
+| `resource.csv` | 1 dòng / model: trạng thái và mọi cột tài nguyên, kèm `vram_method`, `rtf`, xung nhịp và nhiệt độ GPU |
 | `per_sample/<model>.jsonl` | từng mẫu × lượt: `ref`, `text_raw`, output đã chuẩn hoá, `heard` (A), `label` (L), số thô, latency |
 | `fingerprint.json` | máy (GPU, CPU, RAM, OS), Python, git sha, `--hotword_mode`, warm-up, sha256 của manifest và hotwords |
 
@@ -204,7 +209,7 @@ mẫu, có keyword) và [datasets/datatest/README.md](../datasets/datatest/READM
 | Adapter nhận hotword nhưng thật ra bỏ qua | registry chặn cấu hình sai đã biết; so `off`/`on` trong `per_sample/`; test `boostable` |
 | Hotword sai hoa thường ⇒ sherpa bỏ qua im lặng | `hotword_case` khai theo vocab của từng model |
 | Keyword trùng từ thường ⇒ bịa oan | bước kiểm dataset chặn trên nhãn; soi `per_sample/` khi FA cao |
-| Runtime tự chạy CPU mà không báo | `cuda_env.py` đặt `LD_LIBRARY_PATH` trước khi nạp CUDA; model `cuda` có `peak_vram` < 50 MB được report ghi chú *likely fell back to CPU*. sherpa-onnx còn cần CUDA runtime ≥ 12.9 ([README](../README.md#cài-đặt)) |
+| Runtime tự chạy CPU mà không báo | `cuda_env.py` đặt `LD_LIBRARY_PATH` trước khi nạp CUDA; model `cuda` có VRAM @peakself < 50 MB được report ghi chú *likely fell back to CPU*. sherpa-onnx còn cần CUDA runtime ≥ 12.9 ([README](../README.md#cài-đặt)) |
 | API công ty không truy cập được | adapter gửi thử trước; model bị bỏ qua với trạng thái `unavailable` |
 | Số của T4 bị đọc thành số Jetson | `fingerprint.json` ghi GPU; chỉ so giữa các model |
 | Recall dao động mạnh vì ít keyword | bộ 90 mẫu chỉ có 33 keyword: đọc kèm TP, FA |
