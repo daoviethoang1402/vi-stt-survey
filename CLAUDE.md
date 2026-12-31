@@ -18,7 +18,7 @@ python -m unittest tests.test_scoring.KeywordTest      # one class
 python -m unittest tests.test_harness.ControlTest.test_oracle_is_perfect
 python run.py --manifest datasets/data/manifest.jsonl --check_data   # dataset + hotwords check only (every run does it first)
 python scripts/download_models.py [--model NAME ...]   # fetch models (pinned HF commits) into the paths registry.yaml uses
-python run.py --list
+python run.py --list                                   # model · runtime (onnx/ctranslate2/nemo/pytorch/api) · precision · hotwords
 python run.py --manifest datasets/data/manifest.jsonl --model zipformer-30m --output /tmp/x    # quick real smoke test (~1 min)
 python run.py --manifest M [--hotword_mode yes|no|both] [--warmup true|false] [--hotwords H] [--output DIR]
 ```
@@ -31,7 +31,7 @@ Layers, calls only go downward: `run.py` → `harness/` (process, knows no backe
 
 How a run works:
 - `harness/cli.py` runs `harness/dataset.py` on `--manifest` + `--hotwords` (any dataset in the format; errors stop the run, dataset-specific properties are only notes), validates the registry, then spawns one subprocess per model: `python -m harness.cli --single NAME --out PICKLE` plus the same flags. VmHWM only grows, and VRAM must not be shared between models.
-- The child runs `runner.run_model` in order: `VramSampler.start` → `adapter.load` → warm-up (first `run.warmup_samples`, not recorded) → `off` pass → `on` pass. Resources come from the `on` pass (from `off` when `on` is not run).
+- The child runs `runner.run_model` in order: `MemorySampler.start` (phase `load`) → `adapter.load` → `set_phase("run")` → warm-up (first `run.warmup_samples`, not recorded) → `off` pass → `on` pass. Resources come from the `on` pass (from `off` when `on` is not run).
 - Load failures become `ModelResult.status`: `unavailable` (raised as `ModelUnavailable`), `load_failed` or `run_failed`. The parent continues with the next model and exits 1 only if no model was measured.
 - There are **no gates**: they were removed on purpose.
 - `harness/report.py` writes `summary.md` (5 tables: accuracy `off` whole/per group, accuracy `on` whole/per group, resources), `accuracy.csv`, `resource.csv`, `per_sample/` and `fingerprint.json`.
@@ -47,7 +47,7 @@ The control adapters `oracle`, `dummy` and `boostable` live in `tests/controls.p
 - **Micro averages only**: WER = ΣE/ΣN, Recall = Σ|A∩L|/Σ|L|, Precision = Σ|A∩L|/Σ|A|, FA/1k = Σ|A\L|/ΣN×1000, plus the raw TP and FA counts as columns (Σ|L| is a dataset constant stated once under each whole-dataset table; Σ|A| = TP + FA, so neither is a column).
 - **Not reported:** FIR (it equals 1 − Precision), macro averages, KER, ΔRecall, WER quantiles.
 - **Cell markers:** `—` = undefined, needs a look (e.g. Precision when Σ|A| = 0; the model stays in the table with a note). `n/a` = not applicable (Recall/Precision for groups whose labels hold no keyword).
-- **`off` and `on` report the same four metrics with the same columns** (whole dataset + per group each). A model that did not run `on` (`hotword_enabled: false`) keeps its rows in the `on` tables with every cell `n/a`. Resources are measured on `on` (on `off` when `on` is not run; the `Measured on` column says which): precision, p50/p95 per-utterance latency, throughput = Σaudio/Σtime, peak_rss = VmHWM, per-process peak_vram, model_size.
+- **`off` and `on` report the same four metrics with the same columns** (whole dataset + per group each). A model that did not run `on` (`hotword_enabled: false`) keeps its rows in the `on` tables with every cell `n/a`. Resources are measured on `on` (on `off` when `on` is not run; the `Measured on` column says which): runtime, precision, model_size, RAM/VRAM @peaksum (RAM and VRAM read in the same 0.1 s poll, peak of their sum, `run` phase only, loading excluded), RAM/VRAM @peakself (each value's own peak over the whole process, RAM = max(VmHWM, sampled VmRSS); never add them up), p50/p95 per-utterance latency, throughput = Σaudio/Σtime; GPU SM clock and temperature go to resource.csv only. No memory budget threshold: raw numbers only (the user's call).
 - **Hotwords fed to decoders are canonical for every model.** `hotword_case` adapts casing to each vocab: zipformer and parakeet upper, chunkformer lower. sherpa-onnx silently ignores hotwords whose casing is absent from its BPE vocab.
 - **Same decoder in `off` and `on`.** The CTC adapters use pyctcdecode beam search in both conditions, so the difference is the hotwords alone.
 - **No canonical may equal an ordinary word in any label.** `AI` was removed for this reason. `harness/dataset.py` enforces it through one rule: `spoken_form` must equal the sequence of keyword tokens in `ref`.
@@ -59,7 +59,7 @@ Required fields first, in this order: `id`, `data_class`, `audio`, `ref`, `spoke
 ## Gotchas
 
 - In `hynt/Zipformer-30M-RNNT-6000h` the sherpa token table is the file named `config.json`; the download script saves it as `tokens.txt`.
-- PhoWhisper runs via CTranslate2 converted with `quantization=float32` (`models/phowhisper-medium-ct2-fp32`, produced by the download script from `models/phowhisper-medium`).
+- PhoWhisper (medium and large) runs only as CTranslate2 `int8_float16` (`models/phowhisper-{medium,large}-ct2-int8f16`, produced by the download script from the fp32 checkpoints in `models/phowhisper-{medium,large}`); the fp32 entries were removed on purpose. Each precision gets its own converted folder: CTranslate2 loads the whole file into host RAM before converting, so running an fp32 file with an int8 `compute_type` would report fp32 `model_size` and RAM. `compute_type` ↔ `dtype` is enforced by the registry (`dtype_flag`). `vinai/PhoWhisper-large` is gated (needs `HF_TOKEN`).
 - On a small local GPU (the dev laptop has a 2 GB MX450), the fp32 zipformer-291m and PhoWhisper OOM and are skipped as `load_failed`. To exercise them, copy the registry with `provider: cpu` and pass a small `--manifest` (audio paths may be absolute).
 - `qwen3-asr-0.6b` runs locally (`adapters/qwen3_asr.py`, `Qwen/Qwen3-ASR-0.6B-hf`). `convert_to_fp32: true|false` picks fp32 or native bf16 and `dtype` must match (registry `dtype_flag` rule). bf16 works on sm_75 (T4/MX450) through fallback kernels: accuracy is fine, latency is not representative.
 - Install order matters: `pip install -r requirements.txt`, then the `--no-deps` chunkformer line, then `pip install --no-deps nvidia-cuda-runtime-cu12==12.9.79` (sherpa-onnx's ORT 1.28 needs `cudaLibraryGetKernel`; torch pins 12.4.127, so it cannot live in the file), then uninstall torchvision. `cuda_env.py` finds `nvidia/*/lib` through the `nvidia` package, so it works with conda `site-packages` and Debian/Kaggle `dist-packages`. A cuda model with peak VRAM < 50 MB gets a "likely fell back to CPU" note.

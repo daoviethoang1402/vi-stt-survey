@@ -8,6 +8,7 @@ import subprocess
 import sys
 import threading
 import time
+from dataclasses import dataclass
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -84,69 +85,138 @@ def process_used_mb(pid: int) -> float | None:
     return None
 
 
-class VramSampler:
-    """Poll the driver for this process's peak VRAM while a model loads and runs.
+def current_rss_mb() -> float | None:
+    """Host RAM of this process right now (VmRSS), in MB."""
+    return _proc_status("VmRSS")
 
-    Preferred measure: per-process `used_memory` (covers torch, ONNX Runtime and
-    CTranslate2 alike). Fallback when the process is not visible: peak device
-    `memory.used` minus the baseline taken before the model was loaded — exact as
-    long as nothing else uses the GPU meanwhile (true for one model per process).
+
+@dataclass
+class PhasePeak:
+    """The poll with the highest RAM + VRAM in one phase, with both parts read at that poll."""
+
+    total_mb: float
+    ram_mb: float
+    vram_mb: float
+
+
+class MemorySampler:
+    """Poll current RAM (VmRSS) and VRAM together; keep the highest sum per phase.
+
+    On a Jetson, CPU and GPU share one memory pool, so what matters is how much is in use
+    at the same moment: RAM and VRAM are read in the same poll and added, and the poll with
+    the largest sum is kept (the peak of the sum, not the sum of two peaks taken at
+    different times). Phases: `load` (weights read and moved to the GPU: a short spike,
+    the host copy is often freed afterwards) and `run` (warm-up + every pass: the steady
+    footprint while transcribing).
+
+    VRAM, preferred: per-process `used_memory` from the driver (covers torch, ONNX Runtime
+    and CTranslate2 alike). Fallback when the process is not visible (containers such as
+    Kaggle): device `memory.used` minus the baseline taken before loading, exact as long
+    as nothing else uses the GPU (one model per process). Without a GPU (`gpu=False`) VRAM
+    is 0 and the total is RAM alone.
+
+    A poll costs one or two `nvidia-smi` calls plus one read of /proc/self/status; it runs
+    in a background thread, outside the timed `transcribe()`.
     """
 
     POLL_S = 0.1
+    PHASES = ("load", "run")
 
-    def __init__(self, enabled: bool, interval: float = POLL_S) -> None:
-        self.enabled = enabled
+    def __init__(self, gpu: bool, interval: float = POLL_S) -> None:
+        self.gpu = gpu
         self.interval = interval
         self.baseline_mb: float | None = None
-        self._process_peak: float | None = None
-        self._device_peak: float | None = None
+        self.phase = "load"
+        self.peaks: dict[str, PhasePeak] = {}
+        self.peak_vram_mb: float | None = None
+        self.peak_ram_mb: float | None = None
+        self.methods: set[str] = set()
+        self._lock = threading.Lock()
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
 
-    def _sample(self) -> None:
+    def _vram(self) -> tuple[float | None, str | None]:
+        if not self.gpu:
+            return 0.0, None
         own = process_used_mb(os.getpid())
         if own is not None:
-            self._process_peak = max(self._process_peak or 0.0, own)
+            return own, "per_process"
         device = device_used_mb()
-        if device is not None:
-            self._device_peak = max(self._device_peak or 0.0, device)
+        if device is not None and self.baseline_mb is not None:
+            # before the process creates its CUDA context the driver does not list it yet;
+            # that is not a change of method as long as it is listed later
+            early = "per_process" not in self.methods
+            return max(0.0, device - self.baseline_mb), (None if early else "device_delta")
+        return None, None
+
+    def sample(self) -> None:
+        vram, method = self._vram()
+        ram = current_rss_mb()  # read right after the driver answers: same poll
+        if ram is None or vram is None:
+            return
+        with self._lock:
+            if method:
+                self.methods.add(method)
+            if self.gpu:
+                self.peak_vram_mb = max(self.peak_vram_mb or 0.0, vram)
+            self.peak_ram_mb = max(self.peak_ram_mb or 0.0, ram)
+            peak = self.peaks.get(self.phase)
+            if peak is None or ram + vram > peak.total_mb:
+                self.peaks[self.phase] = PhasePeak(total_mb=ram + vram, ram_mb=ram, vram_mb=vram)
 
     def _run(self) -> None:
-        while not self._stop.is_set():
-            self._sample()
-            self._stop.wait(self.interval)
+        while not self._stop.wait(self.interval):
+            self.sample()
 
-    def start(self) -> "VramSampler":
-        if not self.enabled:
-            return self
-        self.baseline_mb = device_used_mb()
+    def start(self) -> "MemorySampler":
+        if self.gpu:
+            self.baseline_mb = device_used_mb()
+        self.sample()
         self._thread = threading.Thread(target=self._run, daemon=True)
         self._thread.start()
         return self
 
+    def set_phase(self, phase: str) -> None:
+        """Close the current phase with one last poll, then start `phase`."""
+        if phase not in self.PHASES:
+            raise ValueError(f"unknown phase {phase!r}; known {self.PHASES}")
+        self.sample()
+        with self._lock:
+            self.phase = phase
+        self.sample()
+
     def stop(self) -> None:
         if self._thread is not None:
             self._stop.set()
-            self._thread.join(timeout=5.0)
-            self._sample()
+            self._thread.join(timeout=10.0)
             self._thread = None
+        self.sample()
 
-    @property
-    def peak_mb(self) -> float | None:
-        if self._process_peak is not None:
-            return self._process_peak
-        if self._device_peak is not None and self.baseline_mb is not None:
-            return max(0.0, self._device_peak - self.baseline_mb)
-        return None
+    def peak(self, phase: str) -> PhasePeak | None:
+        return self.peaks.get(phase)
 
     @property
     def method(self) -> str | None:
-        if self._process_peak is not None:
-            return "per_process"
-        if self._device_peak is not None and self.baseline_mb is not None:
-            return "device_delta"
-        return None
+        """How VRAM was read: `per_process` when the driver listed the process (polls before
+        its CUDA context existed aside), `device_delta` when it never did, `mixed` when it
+        stopped listing it mid-run."""
+        if not self.gpu:
+            return None
+        if len(self.methods) > 1:
+            return "mixed"
+        return next(iter(self.methods), "device_delta" if self.peak_vram_mb is not None else None)
+
+
+def gpu_state() -> dict:
+    """SM clock, max SM clock and temperature now: shows throttling (Kaggle T4s may throttle)."""
+    lines = _nvidia_smi("--query-gpu=clocks.sm,clocks.max.sm,temperature.gpu")
+    if not lines:
+        return {}
+    try:
+        sm, sm_max, temp = (float(item) for item in lines[0].split(","))
+    except ValueError:
+        return {}
+    return {"gpu_sm_clock_mhz": sm, "gpu_sm_clock_max_mhz": sm_max, "gpu_temp_c": temp}
 
 
 def git_sha() -> str:

@@ -34,7 +34,7 @@ Tooling dữ liệu chỉ mượn `scoring.normalize` để dùng chung một c�
 | `harness/registry.py` | đọc + **kiểm** `registry.yaml` theo `adapters.CONTRACTS`, dựng danh sách `ModelSpec` |
 | `harness/runner.py` | nạp manifest và keyword · `ModelSpec` / `RunContext` / `ModelResult` · nạp → warm-up → `off` → `on` cho một model · chấm từng mẫu · đo tài nguyên · ghi chú · trạng thái `ok` / `unavailable` / `load_failed` / `run_failed` |
 | `harness/report.py` | `summary.md`, `accuracy.csv`, `resource.csv`, `per_sample/`, `fingerprint.json` |
-| `harness/probe.py` | `peak_rss_mb` (VmHWM), `VramSampler` (đọc VRAM mỗi 0,1 s), fingerprint máy |
+| `harness/probe.py` | `peak_rss_mb` (VmHWM), `MemorySampler` (RAM + VRAM trong cùng một lần đọc, mỗi 0,1 s, theo pha `load` / `run`), xung nhịp và nhiệt độ GPU, fingerprint máy |
 | `adapters/base.py` | interface `Adapter` / `Session` / `Segment`, `ModelUnavailable`, đọc audio, đệm im lặng cuối câu, đo trọng số |
 | `adapters/__init__.py` | `FACTORIES` (tên adapter → lớp) · `COMMON_KEYS` · `CONTRACTS` (key bắt buộc / tuỳ chọn trong `config` của từng adapter) |
 | `adapters/sherpa.py` | zipformer offline (`sherpa-offline`) và streaming (`sherpa-online`) dùng chung code |
@@ -59,6 +59,7 @@ Tooling dữ liệu chỉ mượn `scoring.normalize` để dùng chung một c�
 | Key bắt buộc trong `adapters.CONTRACTS` phải thật sự được adapter đọc | chặn kiểu khai `path` mà adapter lại đọc `config["model"]` | `test_required_keys_are_read_by_the_adapter` |
 | Chỉ adapter đối chứng đặt `needs_ground_truth = True` | adapter thật không bao giờ được thấy nhãn | đối chứng nằm ngoài `adapters/` |
 | Canonical không trùng từ thường trong nhãn | tránh bịa oan | `test_keyword_equal_to_an_ordinary_word_is_caught` |
+| RAM và VRAM @peaksum đọc trong cùng một lần lấy mẫu | đỉnh của tổng, không phải tổng các đỉnh | `test_peak_of_sum_not_sum_of_peaks` |
 | Dataset lỗi thì không model nào được nạp | không phí GPU-giờ cho một lần chạy sai | `test_cli_check_data_exit_code`, `test_manifest_is_required` |
 
 Kết quả của adapter đối chứng (test fail ⇒ **hàm chấm hoặc harness sai**, không phải model sai):
@@ -81,8 +82,8 @@ Kết quả của adapter đối chứng (test fail ⇒ **hàm chấm hoặc har
 5. `run_isolated()` chạy `python -m harness.cli --single <name> --out <pickle> ...` cho **từng** model,
    lần lượt.
 6. Trong process con: `build_context()` dựng `RunContext` (mẫu, keyword, lượt, warm-up) → `run_model()`:
-   - `VramSampler.start()` lấy mốc VRAM;
-   - `adapters.create(name)`, rồi `adapter.load(config)`, rồi warm-up;
+   - `MemorySampler.start()` lấy mốc VRAM, bắt đầu pha `load`;
+   - `adapters.create(name)`, rồi `adapter.load(config)`; `sampler.set_phase("run")`, rồi warm-up;
    - `off`, rồi `on`: với mỗi mẫu, `session.transcribe()` (đo thời gian) → `scoring.score_record()`;
    - `_resource()` trên lượt `on` (lượt `off` nếu không chạy `on`), rồi ghi chú.
 7. Process cha gom `ModelResult`. Model không đo được thì in lý do và chạy tiếp. Sau model cuối:

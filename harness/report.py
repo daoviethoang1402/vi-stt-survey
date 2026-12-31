@@ -82,9 +82,10 @@ def write_accuracy_csv(results: list[ModelResult], path: Path) -> None:
                     })
 
 
-RESOURCE_COLUMNS = ["condition", "device", "precision", "model_size_mb", "peak_rss_mb",
-                    "peak_vram_mb", "vram_method", "latency_p50_ms", "latency_p95_ms",
-                    "rtf", "throughput"]
+RESOURCE_COLUMNS = ["condition", "runtime", "device", "precision", "model_size_mb",
+                    "run_ram_mb", "run_vram_mb", "run_peak_mb", "peak_rss_mb", "peak_vram_mb",
+                    "vram_method", "latency_p50_ms", "latency_p95_ms", "rtf", "throughput",
+                    "gpu_sm_clock_mhz", "gpu_sm_clock_max_mhz", "gpu_temp_c"]
 
 
 def write_resource_csv(results: list[ModelResult], path: Path) -> None:
@@ -195,17 +196,19 @@ def write_summary_md(results: list[ModelResult], fingerprint: dict, path: Path) 
         lines += [
             f"## {number}. Resource footprint",
             "",
-            "| Model | Device | Precision | Model size | peak_rss | peak_vram | p50 latency | "
-            "p95 latency | Throughput (×RT) | Measured on |",
-            "|---|---|---|---:|---:|---:|---:|---:|---:|---|",
+            "| Model | Runtime | Precision | Model size | RAM @peaksum | VRAM @peaksum | "
+            "RAM + VRAM @peaksum | RAM @peakself | VRAM @peakself | p50 latency | p95 latency | "
+            "Throughput (×RT) | Measured on |",
+            "|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|",
         ]
         for result in measured:
             res = result.resource
             mb = lambda key: UNDEFINED if res.get(key) is None else f"{res[key]:.0f} MB"  # noqa: E731
             ms = lambda key: UNDEFINED if res.get(key) is None else f"{res[key]:.0f} ms"  # noqa: E731
             lines.append(
-                f"| `{result.spec.name}` | {res.get('device', UNDEFINED)} | "
-                f"{res.get('precision') or UNDEFINED} | {mb('model_size_mb')} | {mb('peak_rss_mb')} | "
+                f"| `{result.spec.name}` | {res.get('runtime', UNDEFINED)} | "
+                f"{res.get('precision') or UNDEFINED} | {mb('model_size_mb')} | {mb('run_ram_mb')} | "
+                f"{mb('run_vram_mb')} | **{mb('run_peak_mb')}** | {mb('peak_rss_mb')} | "
                 f"{mb('peak_vram_mb')} | {ms('latency_p50_ms')} | {ms('latency_p95_ms')} | "
                 f"{_num(res.get('throughput'), 1)} | `{res.get('condition', UNDEFINED)}` |"
             )
@@ -241,8 +244,16 @@ def write_summary_md(results: list[ModelResult], fingerprint: dict, path: Path) 
         f"- `{UNDEFINED}` = undefined (e.g. Precision when Σ|A| = 0: the model printed no keyword — "
         f"inspect per_sample/). `{NOT_APPLICABLE}` = not applicable (the group's labels hold no keyword, "
         "or the model did not run that condition — see Notes).",
-        "- `peak_rss` = peak host RAM of the whole process (VmHWM). `peak_vram` = peak VRAM of the "
-        "process (per-process driver figure, or device delta against the pre-load baseline).",
+        "- Memory, *@peaksum*: while the model transcribes (warm-up + every pass, loading excluded), "
+        "RAM and VRAM are read in the same poll (every 0.1 s) and added; the poll with the highest sum is "
+        "kept, so RAM @peaksum + VRAM @peaksum = RAM + VRAM @peaksum. That sum is how much memory the model "
+        "holds at once: the number to compare against a shared-memory device (Jetson).",
+        "- Memory, *@peakself*: each value's own highest over the whole process, loading included "
+        "(RAM = VmHWM). The two come from different moments, so **do not add them up**. RAM @peakself is "
+        "usually the load spike, when the weights sit in RAM and VRAM at once.",
+        "- VRAM is the per-process driver figure, or the device delta against the pre-load baseline "
+        "(`vram_method` in resource.csv). resource.csv also has the GPU SM clock and temperature at the "
+        "end of the passes (a clock well under its max means throttling).",
         "- Latency = wall time of one `transcribe()` call; `Throughput` = Σ audio / Σ processing time "
         "(inverse RTF). Resources are measured on the last pass a model ran (`on`, or `off` for a model "
         "without hotwords: see `Measured on`). A remote model's latency includes "

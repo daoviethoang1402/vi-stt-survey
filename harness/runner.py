@@ -159,27 +159,40 @@ def _run_pass(adapter, ctx: RunContext, spec: ModelSpec, level: str, records: li
     return rows
 
 
-def _resource(spec: ModelSpec, adapter, rows: list[dict], condition: str, sampler: probe.VramSampler) -> dict:
+def _resource(spec: ModelSpec, adapter, rows: list[dict], condition: str,
+              sampler: probe.MemorySampler) -> dict:
     latencies = [row["latency_ms"] for row in rows]
     total_audio = sum(row["audio_ms"] for row in rows)
     total_time = sum(latencies)
     weights = adapter.weights_mb()
-    remote = spec.device == "remote"
+    local = spec.device != "remote"  # the client process of a remote model says nothing about it
+    run = sampler.peak("run") if local else None
     rounded = lambda value, digits=1: None if value is None else round(value, digits)  # noqa: E731
     return {
         "condition": condition,
+        "runtime": adapters.CONTRACTS.get(spec.adapter, {}).get("runtime", "-"),
         "device": spec.device,
         "precision": spec.dtype or None,
         "model_size_mb": rounded(weights),
-        # the client process of a remote model says nothing about the model itself
-        "peak_rss_mb": None if remote else rounded(probe.peak_rss_mb()),
-        "peak_vram_mb": rounded(sampler.peak_mb),
+        # @peaksum, while transcribing (warm-up + every pass, loading excluded): RAM and VRAM
+        # read in the same poll, the one where their sum is highest, so they add up exactly
+        "run_ram_mb": rounded(run.ram_mb) if run else None,
+        "run_vram_mb": rounded(run.vram_mb) if run else None,
+        "run_peak_mb": rounded(run.total_mb) if run else None,
+        # @peakself, whole process (loading included), each at its own moment: never add them up.
+        # RAM = VmHWM (exact, kernel-tracked); VRAM = highest sampled value.
+        # VmHWM can lag behind VmRSS, so the highest sampled RSS counts too
+        "peak_rss_mb": rounded(max(filter(None, (probe.peak_rss_mb(), sampler.peak_ram_mb)), default=None))
+        if local else None,
+        "peak_vram_mb": rounded(sampler.peak_vram_mb) if local else None,
         "vram_method": sampler.method,
         "latency_p50_ms": rounded(percentile(latencies, 0.50)),
         "latency_p95_ms": rounded(percentile(latencies, 0.95)),
         # micro: total processing time / total audio, and its inverse
         "rtf": round(total_time / total_audio, 4) if total_audio else None,
         "throughput": round(total_audio / total_time, 2) if total_time else None,
+        # GPU clock/temperature at the end of the passes, only meaningful on the GPU
+        **(probe.gpu_state() if spec.device == "cuda" else {}),
     }
 
 
@@ -194,10 +207,11 @@ def run_model(spec: ModelSpec, ctx: RunContext) -> ModelResult:
         result.status, result.error = STATUS_RUN_FAILED, "no condition left to run"
         return result
 
-    sampler = probe.VramSampler(enabled=spec.device == "cuda").start()
+    sampler = probe.MemorySampler(gpu=spec.device == "cuda").start()  # phase `load`
     adapter = adapters.create(spec.adapter)
     try:
         adapter.load(_adapter_config(adapter, ctx, spec))
+        sampler.set_phase("run")
         if ctx.warmup_samples > 0:
             _run_pass(adapter, ctx, spec, conditions[0], ctx.records[: ctx.warmup_samples])
     except ModelUnavailable as exc:

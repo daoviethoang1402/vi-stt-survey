@@ -92,8 +92,10 @@ def _check_model(entry, seen: set[str], problems: list[str]) -> ModelSpec | None
     if flag:
         key, dtypes = flag
         value = config.get(key)
-        if not isinstance(value, bool):
-            problems.append(f"{where}.config.{key}: must be true or false, got {value!r}")
+        # `type(...) is` keeps True from matching a key 1 (and the reverse)
+        if not any(type(value) is type(known) and value == known for known in dtypes):
+            choices = ", ".join(str(known).lower() for known in dtypes)
+            problems.append(f"{where}.config.{key}: must be one of {choices}, got {value!r}")
         elif config.get("dtype") != dtypes[value]:
             problems.append(f"{where}.config.dtype: must be {dtypes[value]!r} when {key}: "
                             f"{str(value).lower()}, got {config.get('dtype')!r}")
